@@ -228,20 +228,19 @@ typedef enum {
 //  ─── ЗАНЯТО МОДОМ ───
 //  stats[8]      — кулдаун WP_RAILGUN
 //  stats[9]      — кулдаун WP_SHOTGUN
-//  stats[10]     — кулдаун WP_GRENADE_LAUNCHER
-//  stats[11]     — кулдаун WP_ROCKET_LAUNCHER
+//  stats[10]     — кулдаун WP_ROCKET_LAUNCHER
 //	(Кулдауны для медленных оружий определены в bg_pmove.c -> static int WeaponCooldownSlot)
 //
-//  stats[12]     — режим гранаты (0 = 1с, 1 = 5с)
+//  stats[11]     — режим гранаты (0 = GRENADE_FUSE_SHORT, 1 = GRENADE_FUSE_LONG)
 //
 //  ─── СВОБОДНО ───
-//  stats[13..15] — не заняты, можно использовать под новые фичи
+//  stats[12..15] — не заняты, можно использовать под новые фичи
 //
-//  ⚠️  НЕ ИСПОЛЬЗОВАТЬ stats[8..12] в других фичах!
+//  ⚠️  НЕ ИСПОЛЬЗОВАТЬ stats[8..11] в других фичах!
 // ═══════════════════════════════════════════════════════════════════
 
-#define STAT_WEAPON_CD_BASE		8 // 8..11 — кулдауны «медленных» оружий
-#define STAT_GRENADE_MODE		12 // 12    — режим гранаты (0/1)
+#define STAT_WEAPON_CD_BASE		8 // 8..10 — кулдауны «медленных» оружий
+#define STAT_GRENADE_MODE		11 // 11    — режим гранаты (0/1)
 
 #define GRENADE_FUSE_SHORT		900 //кд короткой гранаты
 #define GRENADE_FUSE_LONG		2000 // кд длинной гранаты

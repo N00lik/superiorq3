@@ -1463,7 +1463,7 @@ static void PM_WaterEvents( void ) {		// FIXME?
 ===============
 WeaponCooldownSlot
 
-Возвращает индекс слота (0..3) для «медленного» оружия,
+Возвращает индекс слота (0..2) для «медленного» оружия,
 или -1 для «быстрых» (плазма, пулемёт, лайтинг, BFG, gauntlet, hook).
 «Медленные» — кулдаун > 450 мс (drop+raise), нужен индивидуальный таймер.
 ===============
@@ -1473,8 +1473,7 @@ static int WeaponCooldownSlot( int weapon ) {
 	switch ( weapon ) {
 	case WP_RAILGUN:          return 0;   // stats[8],  кулдаун 1500
 	case WP_SHOTGUN:          return 1;   // stats[9],  кулдаун 1000
-	case WP_GRENADE_LAUNCHER: return 2;   // stats[10], кулдаун 800
-	case WP_ROCKET_LAUNCHER:  return 3;   // stats[11], кулдаун 800
+	case WP_ROCKET_LAUNCHER:  return 2;   // stats[10], кулдаун 800
 	default:                  return -1;  // быстрое — на weaponTime
 	}
 }
