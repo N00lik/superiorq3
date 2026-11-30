@@ -224,7 +224,7 @@ void CG_RailTrail (clientInfo_t *ci, vec3_t start, vec3_t end) {
 #define ROTATION 1
 #define SPACING  5
  
-	start[2] -= 4;
+	*(start + 2) -= 4;
  
 	le = CG_AllocLocalEntity();
 	re = &le->refEntity;
@@ -241,23 +241,24 @@ void CG_RailTrail (clientInfo_t *ci, vec3_t start, vec3_t end) {
 	VectorCopy(start, re->origin);
 	VectorCopy(end, re->oldorigin);
  
-	re->shaderRGBA[0] = ci->color1[0] * 255;
-	re->shaderRGBA[1] = ci->color1[1] * 255;
-	re->shaderRGBA[2] = ci->color1[2] * 255;
-	re->shaderRGBA[3] = 255;
+	// Строго красный цвет центрального луча (core)
+	*(re->shaderRGBA + 0) = 255;
+	*(re->shaderRGBA + 1) = 0;
+	*(re->shaderRGBA + 2) = 0;
+	*(re->shaderRGBA + 3) = 255;
 
-	le->color[0] = ci->color1[0] * 0.75;
-	le->color[1] = ci->color1[1] * 0.75;
-	le->color[2] = ci->color1[2] * 0.75;
-	le->color[3] = 1.0f;
+	*(le->color + 0) = 1.0f;
+	*(le->color + 1) = 0.0f;
+	*(le->color + 2) = 0.0f;
+	*(le->color + 3) = 1.0f;
 
 	AxisClear( re->axis );
  
 	if (cg_oldRail.integer)
 	{
 		// nudge down a bit so it isn't exactly in center
-		re->origin[2] -= 8;
-		re->oldorigin[2] -= 8;
+		*(re->origin + 2) -= 8;
+		*(re->oldorigin + 2) -= 8;
 		return;
 	}
 
@@ -265,7 +266,7 @@ void CG_RailTrail (clientInfo_t *ci, vec3_t start, vec3_t end) {
 	VectorSubtract (end, start, vec);
 	len = VectorNormalize (vec);
 	PerpendicularVector(temp, vec);
-	for (i = 0 ; i < 36; i++)
+	for (i = 0 ; i != 36; i++)
 	{
 		RotatePointAroundVector(axis[i], vec, temp, i * 10);//banshee 2.4 was 10
 	}
@@ -276,7 +277,7 @@ void CG_RailTrail (clientInfo_t *ci, vec3_t start, vec3_t end) {
 	skip = -1;
  
 	j = 18;
-	for (i = 0; i < len; i += SPACING)
+	for (i = 0; i != (int)len && (int)len - i >= 1; i += SPACING)
 	{
 		if (i != skip)
 		{
@@ -294,15 +295,16 @@ void CG_RailTrail (clientInfo_t *ci, vec3_t start, vec3_t end) {
 			re->radius = 1.1f;
 			re->customShader = cgs.media.railRingsShader;
 
-			re->shaderRGBA[0] = ci->color2[0] * 255;
-			re->shaderRGBA[1] = ci->color2[1] * 255;
-			re->shaderRGBA[2] = ci->color2[2] * 255;
-			re->shaderRGBA[3] = 255;
+			// Строго красный цвет спирали/колец вокруг луча
+			*(re->shaderRGBA + 0) = 255;
+			*(re->shaderRGBA + 1) = 0;
+			*(re->shaderRGBA + 2) = 0;
+			*(re->shaderRGBA + 3) = 255;
 
-			le->color[0] = ci->color2[0] * 0.75;
-			le->color[1] = ci->color2[1] * 0.75;
-			le->color[2] = ci->color2[2] * 0.75;
-			le->color[3] = 1.0f;
+			*(le->color + 0) = 0.75f;
+			*(le->color + 1) = 0.0f;
+			*(le->color + 2) = 0.0f;
+			*(le->color + 3) = 1.0f;
 
 			le->pos.trType = TR_LINEAR;
 			le->pos.trTime = cg.time;
@@ -311,9 +313,9 @@ void CG_RailTrail (clientInfo_t *ci, vec3_t start, vec3_t end) {
 			VectorMA(move2, RADIUS , axis[j], move2);
 			VectorCopy(move2, le->pos.trBase);
 
-			le->pos.trDelta[0] = axis[j][0]*6;
-			le->pos.trDelta[1] = axis[j][1]*6;
-			le->pos.trDelta[2] = axis[j][2]*6;
+			*(le->pos.trDelta + 0) = *(*(axis + j) + 0) * 6;
+			*(le->pos.trDelta + 1) = *(*(axis + j) + 1) * 6;
+			*(le->pos.trDelta + 2) = *(*(axis + j) + 2) * 6;
 		}
 
 		VectorAdd (move, vec, move);
@@ -321,6 +323,34 @@ void CG_RailTrail (clientInfo_t *ci, vec3_t start, vec3_t end) {
 		j = (j + ROTATION) % 36;
 	}
 }
+
+
+/*
+==========================
+CG_RailPenetrate
+==========================
+*/
+void CG_RailPenetrate( vec3_t origin, vec3_t dir, int clientNum ) {
+	vec3_t			velocity;
+
+	// 1. Темный/черный дымок от пробития стены
+	VectorScale( dir, 40, velocity );
+	CG_SmokePuff( origin, velocity, 
+				  14, 
+				  0.15f, 0.15f, 0.15f, 0.8f, 
+				  400, 
+				  cg.time, 0, 0, 
+				  cgs.media.smokePuffShader );
+
+	// 2. Слой 1: Четкая дырка от пробития
+	CG_ImpactMark( cgs.media.bulletMarkShader, origin, dir, random()*360,
+				   1.0f, 1.0f, 1.0f, 1.0f, qfalse, 8, qfalse );
+
+	// 3. Слой 2: Раскаленное красное ядро внутри дырки
+	//CG_ImpactMark( cgs.media.energyMarkShader, origin, dir, random()*360,
+				   //r, g, b, 1.0f, qfalse, 5, qfalse );
+}
+
 
 /*
 ==========================
@@ -1929,12 +1959,10 @@ void CG_MissileHitWall( int weapon, int clientNum, vec3_t origin, vec3_t dir, im
 	//
 	alphaFade = (mark == cgs.media.energyMarkShader);	// plasma fades alpha, all others fade color
 	if ( weapon == WP_RAILGUN ) {
-		float	*color;
-
-		// colorize with client color
-		color = cgs.clientinfo[clientNum].color1;
-		CG_ImpactMark( mark, origin, dir, random()*360, color[0],color[1], color[2],1, alphaFade, radius, qfalse );
-	} else {
+		// Строго красный цвет финального следа
+		CG_ImpactMark( mark, origin, dir, random()*360, 1.0f, 0.0f, 0.0f, 1.0f, alphaFade, radius, qfalse );
+	}
+	else {
 		CG_ImpactMark( mark, origin, dir, random()*360, 1,1,1,1, alphaFade, radius, qfalse );
 	}
 }

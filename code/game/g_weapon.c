@@ -462,127 +462,150 @@ RAILGUN
 weapon_railgun_fire
 =================
 */
+
+#define MAX_RAIL_HITS 4
+#define MAX_WALL_THICKNESS 128.0f // Максимальная толщина стены в юнитах
+#define WALL_STEP 4.0f            // Шаг проверки внутри стены
+
+// Вспомогательная функция для поиска выхода из стены
+qboolean FindWallExit(vec3_t entryPoint, vec3_t dir, vec3_t exitPoint, vec3_t exitNormal) {
+    vec3_t currPos, prevPos;
+    trace_t tr;
+    float dist;
+
+    VectorCopy(entryPoint, prevPos);
+
+    for (dist = WALL_STEP; dist <= MAX_WALL_THICKNESS; dist += WALL_STEP) {
+        VectorMA(entryPoint, dist, dir, currPos);
+
+        // Проверяем, находится ли точка все еще внутри твердой стены
+        if (!(trap_PointContents(currPos, -1) & CONTENTS_SOLID)) {
+            // Мы вышли из стены! Делаем короткий обратный трейс, чтобы точно нащупать плоскость выхода
+            trap_Trace(&tr, currPos, NULL, NULL, prevPos, ENTITYNUM_NONE, MASK_SOLID);
+            
+            // Если вышли за пределы карты (skybox/void), отменяем пробитие
+            if (tr.surfaceFlags & SURF_NOIMPACT || tr.surfaceFlags & SURF_SKY) {
+                return qfalse;
+            }
+
+            VectorCopy(tr.endpos, exitPoint);
+            VectorCopy(tr.plane.normal, exitNormal);
+            return qtrue;
+        }
+        VectorCopy(currPos, prevPos);
+    }
+
+    return qfalse; // Стена оказалась толще MAX_WALL_THICKNESS
+}
+
 #define	MAX_RAIL_HITS	4
-void weapon_railgun_fire (gentity_t *ent) {
-	vec3_t		end;
-#ifdef MISSIONPACK
-	vec3_t impactpoint, bouncedir;
-#endif
-	trace_t		trace;
-	gentity_t	*tent;
-	gentity_t	*traceEnt;
-	int			damage;
-	int			i;
-	int			hits;
-	int			unlinked;
-	int			passent;
-	gentity_t	*unlinkedEntities[MAX_RAIL_HITS];
 
-	damage = 100 * s_quadFactor;
+void weapon_railgun_fire(gentity_t *ent) {
+    vec3_t      end, startPos, exitPoint, exitNormal;
+    trace_t     trace;
+    gentity_t   *tent, *traceEnt;
+    gentity_t   *unlinkedEntities[MAX_RAIL_HITS];
+    int         damage, hits, unlinked, passent, i;
+    int         beamCount = 0;
+    qboolean    penetratedWall = qfalse;
+    int         nextDamage = 0;
 
-	VectorMA (muzzle, 8192, forward, end);
+    damage = 100 * s_quadFactor;
+    VectorCopy(muzzle, startPos);
+    VectorMA(startPos, 8192, forward, end);
 
-	// trace only against the solids, so the railgun will go through people
-	unlinked = 0;
-	hits = 0;
-	passent = ent->s.number;
-	do {
-		trap_Trace (&trace, muzzle, NULL, NULL, end, passent, MASK_SHOT );
-		if ( trace.entityNum >= ENTITYNUM_MAX_NORMAL ) {
-			break;
-		}
-		traceEnt = &g_entities[ trace.entityNum ];
-		if ( traceEnt->takedamage ) {
-#ifdef MISSIONPACK
-			if ( traceEnt->client && traceEnt->client->invulnerabilityTime > level.time ) {
-				if ( G_InvulnerabilityEffect( traceEnt, forward, trace.endpos, impactpoint, bouncedir ) ) {
-					G_BounceProjectile( muzzle, impactpoint, bouncedir, end );
-					// snap the endpos to integers to save net bandwidth, but nudged towards the line
-					SnapVectorTowards( trace.endpos, muzzle );
-					// send railgun beam effect
-					tent = G_TempEntity( trace.endpos, EV_RAILTRAIL );
-					// set player number for custom colors on the railtrail
-					tent->s.clientNum = ent->s.clientNum;
-					VectorCopy( muzzle, tent->s.origin2 );
-					// move origin a bit to come closer to the drawn gun muzzle
-					VectorMA( tent->s.origin2, 4, right, tent->s.origin2 );
-					VectorMA( tent->s.origin2, -1, up, tent->s.origin2 );
-					tent->s.eventParm = 255;	// don't make the explosion at the end
-					//
-					VectorCopy( impactpoint, muzzle );
-					// the player can hit him/herself with the bounced rail
-					passent = ENTITYNUM_NONE;
-				}
-			}
-			else {
-				if( LogAccuracyHit( traceEnt, ent ) ) {
-					hits++;
-				}
-				G_Damage (traceEnt, ent, ent, forward, trace.endpos, damage, 0, MOD_RAILGUN);
-			}
-#else
-				if( LogAccuracyHit( traceEnt, ent ) ) {
-					hits++;
-				}
-				G_Damage (traceEnt, ent, ent, forward, trace.endpos, damage, 0, MOD_RAILGUN);
-#endif
-		}
-		if ( trace.contents & CONTENTS_SOLID ) {
-			break;		// we hit something solid enough to stop the beam
-		}
-		// unlink this entity, so the next trace will go past it
-		trap_UnlinkEntity( traceEnt );
-		unlinkedEntities[unlinked] = traceEnt;
-		unlinked++;
-	} while ( unlinked < MAX_RAIL_HITS );
+    while (beamCount != 2 && damage >= 1) {
+        unlinked = 0;
+        hits = 0;
+        passent = ent->s.number;
 
-	// link back in any entities we unlinked
-	for ( i = 0 ; i < unlinked ; i++ ) {
-		trap_LinkEntity( unlinkedEntities[i] );
-	}
+        // Цикл пробития игроков на текущем отрезке
+        do {
+            trap_Trace(&trace, startPos, NULL, NULL, end, passent, MASK_SHOT);
+            if (trace.entityNum >= ENTITYNUM_MAX_NORMAL) {
+                break;
+            }
+            traceEnt = &g_entities[trace.entityNum];
+            if (traceEnt->takedamage) {
+                if (LogAccuracyHit(traceEnt, ent)) {
+                    hits++;
+                }
+                G_Damage(traceEnt, ent, ent, forward, trace.endpos, damage, 0, MOD_RAILGUN);
+            }
+            if (trace.contents & CONTENTS_SOLID) {
+                break;
+            }
+            trap_UnlinkEntity(traceEnt);
+            unlinkedEntities[unlinked] = traceEnt;
+            unlinked++;
+        } while (unlinked != MAX_RAIL_HITS);
 
-	// the final trace endpos will be the terminal point of the rail trail
+        for (i = 0; i != unlinked; i++) {
+            trap_LinkEntity(unlinkedEntities[i]);
+        }
 
-	// snap the endpos to integers to save net bandwidth, but nudged towards the line
-	SnapVectorTowards( trace.endpos, muzzle );
+        // Проверяем заранее, пробьет ли первый луч стену
+        penetratedWall = qfalse;
+        if (beamCount == 0 && trace.entityNum == ENTITYNUM_WORLD && !(trace.surfaceFlags & SURF_NOIMPACT)) {
+            if (FindWallExit(trace.endpos, forward, exitPoint, exitNormal)) {
+                float thickness = Distance(trace.endpos, exitPoint);
+                float factor = 1.0f - (thickness / MAX_WALL_THICKNESS);
+                nextDamage = (int)(damage * factor);
 
-	// send railgun beam effect
-	tent = G_TempEntity( trace.endpos, EV_RAILTRAIL );
+                if (nextDamage >= 1) {
+                    penetratedWall = qtrue;
+                }
+            }
+        }
 
-	// set player number for custom colors on the railtrail
-	tent->s.clientNum = ent->s.clientNum;
+        // Отрисовка самого луча
+        SnapVectorTowards(trace.endpos, startPos);
+        tent = G_TempEntity(trace.endpos, EV_RAILTRAIL);
+        tent->s.clientNum = ent->s.clientNum;
+        VectorCopy(startPos, tent->s.origin2);
 
-	VectorCopy( muzzle, tent->s.origin2 );
-	// move origin a bit to come closer to the drawn gun muzzle
-	VectorMA( tent->s.origin2, 4, right, tent->s.origin2 );
-	VectorMA( tent->s.origin2, -1, up, tent->s.origin2 );
+        if (beamCount == 0) {
+            VectorMA(tent->s.origin2, 4, right, tent->s.origin2);
+            VectorMA(tent->s.origin2, -1, up, tent->s.origin2);
+        }
 
-	// no explosion at end if SURF_NOIMPACT, but still make the trail
-	if ( trace.surfaceFlags & SURF_NOIMPACT ) {
-		tent->s.eventParm = 255;	// don't make the explosion at the end
-	} else {
-		tent->s.eventParm = DirToByte( trace.plane.normal );
-	}
-	tent->s.clientNum = ent->s.clientNum;
+        if (penetratedWall) {
+            // 1. Луч пробил стену: отключаем спрайт рельсы на входе (255 = без взрыва)
+            tent->s.eventParm = 255;
 
-	// give the shooter a reward sound if they have made two railgun hits in a row
-	if ( hits == 0 ) {
-		// complete miss
-		ent->client->accurateCount = 0;
-	} else {
-		// check for "impressive" reward sound
-		ent->client->accurateCount += hits;
-		if ( ent->client->accurateCount >= 2 ) {
-			ent->client->accurateCount -= 2;
-			ent->client->ps.persistant[PERS_IMPRESSIVE_COUNT]++;
-			// add the sprite over the player's head
-			ent->client->ps.eFlags &= ~(EF_AWARD_IMPRESSIVE | EF_AWARD_EXCELLENT | EF_AWARD_GAUNTLET | EF_AWARD_ASSIST | EF_AWARD_DEFEND | EF_AWARD_CAP );
-			ent->client->ps.eFlags |= EF_AWARD_IMPRESSIVE;
-			ent->client->rewardTime = level.time + REWARD_SPRITE_TIME;
-		}
-		ent->client->accuracy_hits++;
-	}
+            // 2. Рисуем след от пули на ВХОДЕ в стену
+            tent = G_TempEntity(trace.endpos, EV_RAIL_PENETRATE);
+            tent->s.eventParm = DirToByte(trace.plane.normal);
+            tent->s.otherEntityNum = ent->s.number;
 
+            // 3. Рисуем след от пули на ВЫХОДЕ из стены
+            tent = G_TempEntity(exitPoint, EV_RAIL_PENETRATE);
+            tent->s.eventParm = DirToByte(exitNormal);
+            tent->s.otherEntityNum = ent->s.number;
+        } else {
+            // Если стену не пробили (или это уже конечная точка второго луча) — рисуем обычный спрайт рельсы
+            if (trace.surfaceFlags & SURF_NOIMPACT) {
+                tent->s.eventParm = 255;
+            } else {
+                tent->s.eventParm = DirToByte(trace.plane.normal);
+            }
+        }
+
+        if (hits) {
+            ent->client->accurateCount += hits;
+        }
+
+        // Если пробили стену — переходим ко второму лучу
+        if (penetratedWall) {
+            damage = nextDamage;
+            VectorCopy(exitPoint, startPos);
+            VectorMA(startPos, 8192, forward, end);
+            beamCount++;
+            continue;
+        }
+
+        break;
+    }
 }
 
 

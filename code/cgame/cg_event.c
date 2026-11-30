@@ -1006,6 +1006,12 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 		ByteToDir( es->eventParm, dir );
 		CG_Bullet( es->pos.trBase, es->otherEntityNum, dir, qfalse, ENTITYNUM_WORLD );
 		break;
+		
+	case EV_RAIL_PENETRATE:
+		DEBUGNAME("EV_RAIL_PENETRATE");
+		ByteToDir( es->eventParm, dir );
+		CG_RailPenetrate( position, dir, es->clientNum );
+		break;
 
 	case EV_BULLET_HIT_FLESH:
 		DEBUGNAME("EV_BULLET_HIT_FLESH");
