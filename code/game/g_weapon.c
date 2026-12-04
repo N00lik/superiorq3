@@ -456,12 +456,36 @@ RAILGUN
 ======================================================================
 */
 
-
 /*
-=================
-weapon_railgun_fire
-=================
+==============
+RailWallDamageFactor
+
+Множитель урона рейла после пробития стены:
+  ≤16   → 0.98
+   32   → 0.75
+   64   → 0.50
+  128   → 0.25
+  ≥256  → 0.00 (не пробивает)
+==============
 */
+static float RailWallDamageFactor( float thickness ) {
+	if ( thickness <= 16.0f ) {
+		return 0.98f;
+	}
+	if ( thickness <= 32.0f ) {
+		return 0.98f - 0.23f * ((thickness - 16.0f) / 16.0f);
+	}
+	if ( thickness <= 64.0f ) {
+		return 0.75f - 0.25f * ((thickness - 32.0f) / 32.0f);
+	}
+	if ( thickness <= 128.0f ) {
+		return 0.50f - 0.25f * ((thickness - 64.0f) / 64.0f);
+	}
+	if ( thickness <= 256.0f ) {
+		return 0.25f - 0.25f * ((thickness - 128.0f) / 128.0f);
+	}
+	return 0.0f;
+}
 
 #define MAX_RAIL_HITS 4
 #define MAX_WALL_THICKNESS 128.0f // Максимальная толщина стены в юнитах
@@ -498,114 +522,155 @@ qboolean FindWallExit(vec3_t entryPoint, vec3_t dir, vec3_t exitPoint, vec3_t ex
     return qfalse; // Стена оказалась толще MAX_WALL_THICKNESS
 }
 
-#define	MAX_RAIL_HITS	4
+/*
+=================
+weapon_railgun_fire
+=================
+*/
 
 void weapon_railgun_fire(gentity_t *ent) {
-    vec3_t      end, startPos, exitPoint, exitNormal;
-    trace_t     trace;
-    gentity_t   *tent, *traceEnt;
-    gentity_t   *unlinkedEntities[MAX_RAIL_HITS];
-    int         damage, hits, unlinked, passent, i;
-    int         beamCount = 0;
-    qboolean    penetratedWall = qfalse;
-    int         nextDamage = 0;
+	vec3_t		end, startPos, exitPoint, exitNormal;
+	trace_t		trace;
+	gentity_t	*tent, *traceEnt;
+	gentity_t	*unlinkedEntities[MAX_RAIL_HITS];
+	int			damage, hits, unlinked, passent, i;
+	int			beamCount = 0;
+	qboolean	penetratedWall = qfalse;
+	int			nextDamage = 0;
+	int			totalHits = 0;          // накопление за весь выстрел
+	qboolean	hitThroughWall = qfalse; // второй луч задел игрока = сквозь стену
+	qboolean	award;
 
-    damage = 100 * s_quadFactor;
-    VectorCopy(muzzle, startPos);
-    VectorMA(startPos, 8192, forward, end);
+	damage = 100 * s_quadFactor;
+	VectorCopy(muzzle, startPos);
+	VectorMA(startPos, 8192, forward, end);
 
-    while (beamCount != 2 && damage >= 1) {
-        unlinked = 0;
-        hits = 0;
-        passent = ent->s.number;
+	while (beamCount != 2 && damage >= 1) {
+		unlinked = 0;
+		hits = 0;
+		passent = ent->s.number;
 
-        // Цикл пробития игроков на текущем отрезке
-        do {
-            trap_Trace(&trace, startPos, NULL, NULL, end, passent, MASK_SHOT);
-            if (trace.entityNum >= ENTITYNUM_MAX_NORMAL) {
-                break;
-            }
-            traceEnt = &g_entities[trace.entityNum];
-            if (traceEnt->takedamage) {
-                if (LogAccuracyHit(traceEnt, ent)) {
-                    hits++;
-                }
-                G_Damage(traceEnt, ent, ent, forward, trace.endpos, damage, 0, MOD_RAILGUN);
-            }
-            if (trace.contents & CONTENTS_SOLID) {
-                break;
-            }
-            trap_UnlinkEntity(traceEnt);
-            unlinkedEntities[unlinked] = traceEnt;
-            unlinked++;
-        } while (unlinked != MAX_RAIL_HITS);
+		// ── Пирс игроков на текущем отрезке ──
+		do {
+			trap_Trace(&trace, startPos, NULL, NULL, end, passent, MASK_SHOT);
+			if (trace.entityNum >= ENTITYNUM_MAX_NORMAL) {
+				break;
+			}
+			traceEnt = &g_entities[trace.entityNum];
+			if (traceEnt->takedamage) {
+				if (LogAccuracyHit(traceEnt, ent)) {
+					hits++;
+				}
+				G_Damage(traceEnt, ent, ent, forward, trace.endpos,
+						 damage, 0, MOD_RAILGUN);
+			}
+			if (trace.contents & CONTENTS_SOLID) {
+				break;
+			}
+			trap_UnlinkEntity(traceEnt);
+			unlinkedEntities[unlinked] = traceEnt;
+			unlinked++;
+		} while (unlinked != MAX_RAIL_HITS);
 
-        for (i = 0; i != unlinked; i++) {
-            trap_LinkEntity(unlinkedEntities[i]);
-        }
+		for (i = 0; i != unlinked; i++) {
+			trap_LinkEntity(unlinkedEntities[i]);
+		}
 
-        // Проверяем заранее, пробьет ли первый луч стену
-        penetratedWall = qfalse;
-        if (beamCount == 0 && trace.entityNum == ENTITYNUM_WORLD && !(trace.surfaceFlags & SURF_NOIMPACT)) {
-            if (FindWallExit(trace.endpos, forward, exitPoint, exitNormal)) {
-                float thickness = Distance(trace.endpos, exitPoint);
-                float factor = 1.0f - (thickness / MAX_WALL_THICKNESS);
-                nextDamage = (int)(damage * factor);
+		// ── Учёт попаданий ──
+		totalHits += hits;
 
-                if (nextDamage >= 1) {
-                    penetratedWall = qtrue;
-                }
-            }
-        }
+		// Второй луч попал → значит, сквозь стену
+		if (beamCount == 1 && hits > 0) {
+			hitThroughWall = qtrue;
+		}
 
-        // Отрисовка самого луча
-        SnapVectorTowards(trace.endpos, startPos);
-        tent = G_TempEntity(trace.endpos, EV_RAILTRAIL);
-        tent->s.clientNum = ent->s.clientNum;
-        VectorCopy(startPos, tent->s.origin2);
+		// ── Проверяем, пробьёт ли первый луч стену ──
+		penetratedWall = qfalse;
+		if (beamCount == 0 && trace.entityNum == ENTITYNUM_WORLD &&
+			!(trace.surfaceFlags & SURF_NOIMPACT)) {
+			if (FindWallExit(trace.endpos, forward, exitPoint, exitNormal)) {
+				float thickness = Distance(trace.endpos, exitPoint);
+				float factor    = RailWallDamageFactor(thickness);
+				nextDamage      = (int)(damage * factor);
 
-        if (beamCount == 0) {
-            VectorMA(tent->s.origin2, 4, right, tent->s.origin2);
-            VectorMA(tent->s.origin2, -1, up, tent->s.origin2);
-        }
+				if (nextDamage >= 1) {
+					penetratedWall = qtrue;
+				}
+			}
+		}
 
-        if (penetratedWall) {
-            // 1. Луч пробил стену: отключаем спрайт рельсы на входе (255 = без взрыва)
-            tent->s.eventParm = 255;
+		// ── Отрисовка луча ──
+		SnapVectorTowards(trace.endpos, startPos);
+		tent = G_TempEntity(trace.endpos, EV_RAILTRAIL);
+		tent->s.clientNum = ent->s.number;
+		VectorCopy(startPos, tent->s.origin2);
 
-            // 2. Рисуем след от пули на ВХОДЕ в стену
-            tent = G_TempEntity(trace.endpos, EV_RAIL_PENETRATE);
-            tent->s.eventParm = DirToByte(trace.plane.normal);
-            tent->s.otherEntityNum = ent->s.number;
+		if (beamCount == 0) {
+			VectorMA(tent->s.origin2, 4, right, tent->s.origin2);
+			VectorMA(tent->s.origin2, -1, up, tent->s.origin2);
+		}
 
-            // 3. Рисуем след от пули на ВЫХОДЕ из стены
-            tent = G_TempEntity(exitPoint, EV_RAIL_PENETRATE);
-            tent->s.eventParm = DirToByte(exitNormal);
-            tent->s.otherEntityNum = ent->s.number;
-        } else {
-            // Если стену не пробили (или это уже конечная точка второго луча) — рисуем обычный спрайт рельсы
-            if (trace.surfaceFlags & SURF_NOIMPACT) {
-                tent->s.eventParm = 255;
-            } else {
-                tent->s.eventParm = DirToByte(trace.plane.normal);
-            }
-        }
+		if (penetratedWall) {
+			// 1. На входе — без взрыва
+			tent->s.eventParm = 255;
 
-        if (hits) {
-            ent->client->accurateCount += hits;
-        }
+			// 2. Mark на входе в стену
+			tent = G_TempEntity(trace.endpos, EV_RAIL_PENETRATE);
+			tent->s.eventParm    = DirToByte(trace.plane.normal);
+			tent->s.otherEntityNum = ent->s.number;
 
-        // Если пробили стену — переходим ко второму лучу
-        if (penetratedWall) {
-            damage = nextDamage;
-            VectorCopy(exitPoint, startPos);
-            VectorMA(startPos, 8192, forward, end);
-            beamCount++;
-            continue;
-        }
+			// 3. Mark на выходе из стены
+			tent = G_TempEntity(exitPoint, EV_RAIL_PENETRATE);
+			tent->s.eventParm    = DirToByte(exitNormal);
+			tent->s.otherEntityNum = ent->s.number;
+		} else {
+			if (trace.surfaceFlags & SURF_NOIMPACT) {
+				tent->s.eventParm = 255;
+			} else {
+				tent->s.eventParm = DirToByte(trace.plane.normal);
+			}
+		}
 
-        break;
-    }
+		// ── Переход ко второму лучу ──
+		if (penetratedWall) {
+			damage = nextDamage;
+			VectorCopy(exitPoint, startPos);
+			VectorMA(startPos, 8192, forward, end);
+			beamCount++;
+			continue;
+		}
+
+		break;
+	}
+
+	// ── Accuracy / impressive ──
+	if ( totalHits == 0 ) {
+		ent->client->accurateCount = 0;          // промах — серия сброшена
+	} else {
+		ent->client->accurateCount += totalHits;
+		ent->client->accuracy_hits++;
+	}
+
+	award = qfalse;
+
+	// 1) Сквозь стену в игрока — impressive сразу
+	// 2) 2+ игроков одним выстрелом — impressive сразу
+	if ( hitThroughWall || totalHits >= 2 ) {
+		award = qtrue;
+		ent->client->accurateCount = 0;
+	}
+	// 3) 3 попадания подряд (накопленные) — impressive
+	else if ( ent->client->accurateCount >= 3 ) {
+		ent->client->accurateCount -= 3;
+		award = qtrue;
+	}
+
+	if ( award ) {
+		ent->client->ps.persistant[PERS_IMPRESSIVE_COUNT]++;
+		ent->client->ps.eFlags &= ~(EF_AWARD_IMPRESSIVE | EF_AWARD_EXCELLENT | EF_AWARD_GAUNTLET | EF_AWARD_ASSIST | EF_AWARD_DEFEND | EF_AWARD_CAP);
+		ent->client->ps.eFlags |= EF_AWARD_IMPRESSIVE;
+		ent->client->rewardTime = level.time + REWARD_SPRITE_TIME;
+	}
 }
 
 
