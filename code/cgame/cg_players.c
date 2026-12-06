@@ -2153,6 +2153,18 @@ void CG_AddRefEntityWithPowerups( refEntity_t *ent, entityState_t *state, int te
 		ent->customShader = cgs.media.invisShader;
 		trap_R_AddRefEntityToScene( ent );
 	} else {
+		// Добавляем кастомный шейдер для замедления плазмой
+		if ( state->powerups & ( 1 << PW_PLASMA_SLOW ) ) {
+			ent->customShader = cgs.media.plasmaSlowShader;
+			ent->shaderRGBA[0] = 153;   // Red
+			ent->shaderRGBA[1] = 153;   // Green
+			ent->shaderRGBA[2] = 255;  // Blue
+			ent->shaderRGBA[3] = 255;
+			trap_R_AddRefEntityToScene( ent );
+			ent->customShader = 0;
+		}
+
+
 		/*
 		if ( state->eFlags & EF_KAMIKAZE ) {
 			if (team == TEAM_BLUE)

@@ -1575,7 +1575,7 @@ static void PM_Weapon( void ) {
 
 	// ─── 2) Тик stats[8..11] (кулдауны 4 медленных) ───
 	// ★ Клампим в 0 — иначе отрицательное значение ломает проверку
-	for ( i = 0; i < 4; i++ ) {
+	for ( i = 0; i < 3; i++ ) {
 		if ( pm->ps->stats[STAT_WEAPON_CD_BASE + i] > 0 ) {
 			pm->ps->stats[STAT_WEAPON_CD_BASE + i] -= pml.msec;
 			if ( pm->ps->stats[STAT_WEAPON_CD_BASE + i] < 0 ) {
@@ -1788,6 +1788,14 @@ static void PM_DropTimers( void ) {
 			pm->ps->torsoTimer = 0;
 		}
 	}
+
+	// Тикаем таймер замедления от плазмы
+	if ( pm->ps->stats[STAT_PLASMA_SLOW] > 0 ) {
+		pm->ps->stats[STAT_PLASMA_SLOW] -= pml.msec;
+		if ( pm->ps->stats[STAT_PLASMA_SLOW] < 0 ) {
+			pm->ps->stats[STAT_PLASMA_SLOW] = 0;
+		}
+	}
 }
 
 /*
@@ -1971,6 +1979,11 @@ void PmoveSingle (pmove_t *pmove) {
 	}
 
 	PM_DropTimers();
+
+	// Замедление от плазмы (снижаем скорость перед расчетом движения)
+	if ( pm->ps->stats[STAT_PLASMA_SLOW] > 0 ) {
+		pm->ps->speed *= PLASMA_SLOW_FACTOR;
+	}
 
 #ifdef MISSIONPACK
 	if ( pm->ps->powerups[PW_INVULNERABILITY] ) {

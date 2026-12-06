@@ -1036,6 +1036,14 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker,
 		targ->client->lasthurt_mod = mod;
 	}
 
+	// Замедление от плазмы (только врагам, чтобы не ломать плазма-клаймбинг себе)
+	if ( client && targ != attacker && ( mod == MOD_PLASMA || mod == MOD_PLASMA_SPLASH ) ) {
+		// Не вешаем дебафф, если у цели активен Battle Suit (защита от сплеша/стихий)
+		if ( !client->ps.powerups[PW_BATTLESUIT] ) {
+			client->ps.stats[STAT_PLASMA_SLOW] = PLASMA_SLOW_DURATION;
+		}
+	}
+
 	// do the damage
 	if (take) {
 		targ->health = targ->health - take;

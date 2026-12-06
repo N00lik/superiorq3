@@ -232,18 +232,23 @@ typedef enum {
 //	(Кулдауны для медленных оружий определены в bg_pmove.c -> static int WeaponCooldownSlot)
 //
 //  stats[11]     — режим гранаты (0 = GRENADE_FUSE_SHORT, 1 = GRENADE_FUSE_LONG)
+//  stats[12]     — оставшееся время замедления от плазмы (мс)
 //
 //  ─── СВОБОДНО ───
-//  stats[12..15] — не заняты, можно использовать под новые фичи
+//  stats[13..15] — не заняты, можно использовать под новые фичи
 //
-//  ⚠️  НЕ ИСПОЛЬЗОВАТЬ stats[8..11] в других фичах!
+//  ⚠️  НЕ ИСПОЛЬЗОВАТЬ stats[8..12] в других фичах!
 // ═══════════════════════════════════════════════════════════════════
 
 #define STAT_WEAPON_CD_BASE		8 // 8..10 — кулдауны «медленных» оружий
 #define STAT_GRENADE_MODE		11 // 11    — режим гранаты (0/1)
+#define STAT_PLASMA_SLOW		12 // 12    — таймер замедления от плазмы(мс)
 
 #define GRENADE_FUSE_SHORT		900 //кд короткой гранаты
 #define GRENADE_FUSE_LONG		2000 // кд длинной гранаты
+
+#define PLASMA_SLOW_DURATION	2000 // длительность замедления (мс)
+#define PLASMA_SLOW_FACTOR		0.5f // множитель скорости (50% от базовой)
 
 
 // player_state->persistant[] indexes
@@ -316,6 +321,7 @@ typedef enum {
 	PW_AMMOREGEN,
 	PW_INVULNERABILITY,
 
+	PW_PLASMA_SLOW,
 	PW_NUM_POWERUPS
 
 } powerup_t;

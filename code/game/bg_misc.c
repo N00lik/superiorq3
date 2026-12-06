@@ -1494,6 +1494,7 @@ void BG_PlayerStateToEntityState( playerState_t *ps, entityState_t *s, qboolean 
 	s->clientNum = ps->clientNum;		// ET_PLAYER looks here instead of at number
 										// so corpses can also reference the proper config
 	s->eFlags = ps->eFlags;
+
 	if ( ps->stats[STAT_HEALTH] <= 0 ) {
 		s->eFlags |= EF_DEAD;
 	} else {
@@ -1574,6 +1575,7 @@ void BG_PlayerStateToEntityStateExtraPolate( playerState_t *ps, entityState_t *s
 	s->clientNum = ps->clientNum;		// ET_PLAYER looks here instead of at number
 										// so corpses can also reference the proper config
 	s->eFlags = ps->eFlags;
+
 	if ( ps->stats[STAT_HEALTH] <= 0 ) {
 		s->eFlags |= EF_DEAD;
 	} else {
@@ -1603,6 +1605,10 @@ void BG_PlayerStateToEntityStateExtraPolate( playerState_t *ps, entityState_t *s
 		if ( ps->powerups[ i ] ) {
 			s->powerups |= 1 << i;
 		}
+	}
+
+	if ( ps->stats[STAT_PLASMA_SLOW] > 0 ) {
+    	s->powerups |= ( 1 << PW_PLASMA_SLOW );
 	}
 
 	s->loopSound = ps->loopSound;
